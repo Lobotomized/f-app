@@ -181,7 +181,7 @@
     </li>
 
     <li class="nav-item">
-      <a href="/?#/login" class="nav-link">
+      <a href="/?#/" use:link={'/login'} class="nav-link">
         <svg
           height="100px"
           width="100px"

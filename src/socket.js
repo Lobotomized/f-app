@@ -1,9 +1,10 @@
 import { io } from "socket.io-client";
+import { serverUrl } from "./config";
 
-const URL = "https://f-app-be-nsp7m.ondigitalocean.app";
-
-//const URL = "https://localhost:8080";
-
-const socket = io(URL);
+// App.svelte connects it once there is a logged in user
+const socket = io(serverUrl, {
+    autoConnect: false,
+    auth: (cb) => cb({ token: localStorage.getItem("fappToken") })
+});
 
 export default socket;

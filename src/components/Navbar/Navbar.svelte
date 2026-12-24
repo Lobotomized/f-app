@@ -1,28 +1,8 @@
 <script>
   import { link } from "svelte-spa-router";
-  import { UserObserver } from "../../stores";
-  import { NewMessagesCount } from "../../stores";
-  import { SelectedChatObserver } from "../../stores";
+  import { NewMessagesCount, logout } from "../../stores";
 
-  import { onMount } from "svelte";
-  export let count = 0;
-  // onMount(() => {
-  //   api
-  //     .getNewMessagesCount()
-  //     .then(result => {
-  //       count = result.count;
-  //     })
-  //     .catch(err => {
-  //       console.log(err, " wtf");
-  //     });
-  // });
-  // if (window.location.hash != "#/chats") {
-  //   SelectedChatObserver.set("");
-  // }
-
-  NewMessagesCount.subscribe(newMessages => {
-    count = newMessages;
-  });
+  $: count = $NewMessagesCount;
 </script>
 
 <style>
@@ -443,7 +423,7 @@
     </li>
 
     <li class="nav-item">
-      <a href="/?#/write" class="nav-link">
+      <a href="/?#/" use:link={'/write'} class="nav-link">
         <svg
           width="24px"
           height="24px"
@@ -471,12 +451,8 @@
 
     <li class="nav-item">
       <a
-        href="/?#/"
-        on:click={() => {
-          localStorage.removeItem('fappUser');
-          localStorage.removeItem('fappToken');
-          UserObserver.set({});
-        }}
+        href="#/"
+        on:click={logout}
         class="nav-link">
         <svg
           height="100px"

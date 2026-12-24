@@ -1,31 +1,9 @@
 <script>
-import { onDestroy } from "svelte";
+  import { SelectedChatObserver } from "../../../stores";
 
   export let room;
-  let selectedChatId = "";
-  let user = {};
-  import { SelectedChatObserver, UserObserver } from "../../../stores";
 
-  let whoAmI = '';
-
-  const unsubscribeUser = UserObserver.subscribe(innerUser => {
-    user = innerUser;
-    if(user.responderRooms?.indexOf(room._id) != -1){
-      whoAmI = "responder";
-    }
-    else{
-      whoAmI = "author";
-    }
-  })
-
-  const unsubscribeSelectedChat = SelectedChatObserver.subscribe(innerChat => {
-    selectedChatId = innerChat;
-  });
-
-  onDestroy(() => {
-    unsubscribeUser();
-    unsubscribeSelectedChat()
-  })
+  $: whoAmI = room.role;
 </script>
 
 <style>
@@ -130,14 +108,12 @@ import { onDestroy } from "svelte";
 </style>
 
 <div
-  class="flexRow main flexJustifySpaceBetween {room.newMessages && selectedChatId !== room._id ? 'borderSuccess' : 'borderPrimary'}
-  {selectedChatId === room._id ? 'selected' : ''}">
-  <!-- {#if user._id === }
-  {/if} -->
+  class="flexRow main flexJustifySpaceBetween {room.newMessages && $SelectedChatObserver !== room._id ? 'borderSuccess' : 'borderPrimary'}
+  {$SelectedChatObserver === room._id ? 'selected' : ''}">
   <div class="flexRow innerFlexRow">
     {#if room.author && room.author.avatar && room.author.avatar.imageUrl && room.profileShareByAuthor && whoAmI === 'responder'}
       <img src={room.author.avatar.imageUrl} class="avatar" alt="" />
-    {:else if whoAmI ==='responder'}
+    {:else if whoAmI === 'responder'}
       <svg
         height="20px"
         width="20px"
@@ -166,7 +142,7 @@ import { onDestroy } from "svelte";
 
     {#if room.responder && room.responder.avatar && room.responder.avatar.imageUrl && room.profileShareByResponder && whoAmI === 'author'}
       <img src={room.responder.avatar.imageUrl} class="avatar" alt="" />
-    {:else if whoAmI ==='author'}
+    {:else if whoAmI === 'author'}
       <div class="avatar">
         <svg
           height="20px"
@@ -198,5 +174,4 @@ import { onDestroy } from "svelte";
 
   <h5>{room.name}</h5>
 
-  <!-- {JSON.stringify(room)} -->
 </div>

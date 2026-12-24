@@ -2,232 +2,213 @@
   import Message from "./message/Message.svelte";
   import ChatRoom from "./chatRoom/ChatRoom.svelte";
   import socket from "../../socket";
-  import { onDestroy, onMount } from "svelte";
+  import { onDestroy, onMount, tick } from "svelte";
+  import { push } from "svelte-spa-router";
   import api from "../../apiCalls";
-  import { UserObserver } from "../../stores";
-  import { SelectedChatObserver } from "../../stores";
-  import { NewMessagesCount } from "../../stores";
+  import { UserObserver, SelectedChatObserver } from "../../stores";
+
+  const firstPage = 20;
 
   let photoMenuOpen = false;
   let messageText = "";
   let chatRooms = [];
   let chatMessages = [];
-  let chatId = "";
-  let newMsgCount = 0;
-
-  let user = {};
-  let currMessageCount = 5;
+  let messageLimit = firstPage;
+  let hasMore = false;
+  let loaded = false;
   let photos = [];
-  let currentRoom = {};
   let otherGuy = {};
+  let error = null;
 
-  const unsubscribeUser = UserObserver.subscribe(innerUser => {
-    user = innerUser;
-  });
+  $: chatId = $SelectedChatObserver;
+  $: currentRoom = chatRooms.find(room => room._id === chatId) || {};
+  $: sharedByMe =
+    currentRoom.role === "author"
+      ? currentRoom.profileShareByAuthor
+      : currentRoom.profileShareByResponder;
 
-  const unsubscribeMessages = NewMessagesCount.subscribe(innerMsgCount => {
-    newMsgCount = innerMsgCount;
-  });
-
-  SelectedChatObserver.subscribe(innerChat => {
-    chatId = innerChat;
-  });
-
-  onDestroy(() => {
-    unsubscribeMessages();
-    unsubscribeUser();
-  });
-
-  const shareProfile = async function() {
-    const innerRoom = await api.setProfileShareToTrue(chatId);
-    console.log('vliza tuka ', innerRoom)
-    currentRoom.profileShareByAuthor = innerRoom.room.profileShareByAuthor;
-    currentRoom.profileShareByResponder = innerRoom.room.profileShareByResponder;
+  const run = async function(action) {
+    error = null;
+    try {
+      await action();
+    } catch (err) {
+      error = err;
+    }
   };
 
-  const selectPhoto = async function(photo) {
-    socket.emit("message", {
-      message: "photo",
-      roomId: chatId,
-      photo: photo._id,
-      photoUrl: photo.imageUrl
+  const scrollToEnd = async function() {
+    await tick();
+    window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
+  };
+
+  const loadRooms = async function() {
+    chatRooms = await api.getRooms();
+    loaded = true;
+  };
+
+  const loadOtherGuy = async function(roomId) {
+    const room = chatRooms.find(item => item._id === roomId) || {};
+    const shared =
+      room.role === "author"
+        ? room.profileShareByResponder
+        : room.profileShareByAuthor;
+    const info = shared ? await api.getRoomSecretInfo(roomId) : {};
+    if (roomId === chatId) {
+      otherGuy = info;
+    }
+  };
+
+  const loadMessages = async function(roomId) {
+    const messages = await api.getMessages(roomId, messageLimit);
+    // The user may have opened another room meanwhile
+    if (roomId !== chatId) {
+      return;
+    }
+    hasMore = messages.length === messageLimit;
+    const notSavedYet = chatMessages.filter(message => !message._id);
+    chatMessages = [...messages.reverse(), ...notSavedYet];
+    chatRooms = chatRooms.map(room =>
+      room._id === roomId ? { ...room, newMessages: false } : room
+    );
+    api.refreshNewMessagesCount();
+  };
+
+  const openRoom = roomId =>
+    run(async () => {
+      SelectedChatObserver.set(roomId);
+      chatId = roomId;
+      otherGuy = {};
+      chatMessages = [];
+      hasMore = false;
+      messageLimit = firstPage;
+      await Promise.all([loadMessages(roomId), loadOtherGuy(roomId)]);
+      scrollToEnd();
     });
-    chatMessages = [
-      ...chatMessages,
-      {
-        content: "photo",
-        author: user._id,
-        photo: photo._id,
-        photoUrl: photo.imageUrl
+
+  const loadMoreMessages = () =>
+    run(() => {
+      messageLimit += 50;
+      return loadMessages(chatId);
+    });
+
+  const shareProfile = () =>
+    run(async () => {
+      await api.setProfileShareToTrue(chatId);
+      await loadRooms();
+    });
+
+  const send = function(content, photo) {
+    const sent = {
+      content,
+      author: $UserObserver._id,
+      photo: photo && photo._id,
+      photoUrl: photo && photo.imageUrl
+    };
+    chatMessages = [...chatMessages, sent];
+    scrollToEnd();
+    socket.emit(
+      "message",
+      { message: content, roomId: chatId, photo: sent.photo },
+      saved => {
+        const alreadyLoaded =
+          saved && chatMessages.some(message => message._id === saved._id);
+        chatMessages = alreadyLoaded
+          ? chatMessages.filter(message => message !== sent)
+          : chatMessages.map(message =>
+              message === sent ? saved || { ...sent, failed: true } : message
+            );
       }
-    ];
+    );
+  };
+
+  const selectPhoto = function(photo) {
+    send("photo", photo);
     photoMenuOpen = false;
   };
 
-  const loadMoreMessages = async function() {
-    currMessageCount += 50;
-    chatMessages = await api.getMessages(currMessageCount);
-    chatMessages = chatMessages.reverse();
-  };
-
   const msg = function() {
-    socket.emit("message", { message: messageText, roomId: chatId });
-    if (messageText != "") {
-      chatMessages = [
-        ...chatMessages,
-        { content: messageText, author: user._id }
-      ];
+    if (messageText.trim() !== "") {
+      send(messageText);
     }
     messageText = "";
-    setTimeout(() => {
-      window.scrollTo({ top: 999999999999999999999999, behavior: "smooth" });
-    }, 1);
   };
 
-  socket.on("connect", () => {
-    console.log("connected");
-  });
-  socket.on("message", async receivable => {
-    if (receivable.roomId != chatId) {
-      // NewMessagesCount.set(0);
-
-      const existingRoom = chatRooms.find(roo => {
-        return roo._id === receivable.roomId;
-      });
-
-      if (!existingRoom) {
-        chatRooms = await api.getRooms();
-      }
-      chatRooms = chatRooms.map(chatRoom => {
-        if (chatRoom._id === receivable.roomId) {
-          if (!chatRoom.newMessages) {
-            NewMessagesCount.set(newMsgCount + 1);
-          }
-          return {
-            ...chatRoom,
-            newMessages: true
-          };
-        } else {
-          return chatRoom;
-        }
-      });
-    } else if (window.location.hash != "#/chats") {
-      // NewMessagesCount.set(0);
-      chatRooms = chatRooms.map(chatRoom => {
-        if (chatRoom._id === receivable.roomId) {
-          if (!chatRoom.newMessages) {
-            NewMessagesCount.set(newMsgCount + 1);
-          }
-          return {
-            ...chatRoom,
-            newMessages: true
-          };
-        } else {
-          return chatRoom;
-        }
-      });
-    }
-    if (receivable.message != "") {
-      chatMessages = [
-        ...chatMessages,
-        {
-          content: receivable.message,
-          author: receivable.author,
-          photo: receivable.photo,
-          photoUrl: receivable.imageUrl
-        }
-      ];
-    }
-  });
-
-  const changeRoom = async function(roomId) {
-    await api.getMe();
-    try {
-      otherGuy = await api.getRoomSecretInfo(roomId);
-    } catch (err) {}
-    currentRoom = chatRooms.find(roo => {
-      return roo._id === roomId;
-    });
-    SelectedChatObserver.set(roomId);
-    let messages = await api.getMessages(5);
-    currMessageCount = 5;
-    messages = messages.reverse();
-    chatMessages = [...messages];
-    chatRooms = chatRooms.map(chatRoom => {
-      if (chatRoom._id === roomId) {
-        if (user.responderRooms.indexOf(roomId) > -1) {
-          if (chatRoom.newMessages) {
-            NewMessagesCount.set(newMsgCount - 1);
-          }
-          return { ...chatRoom, newMessages: false };
-        } else if (user.authorRooms.indexOf(roomId) > -1) {
-          if (chatRoom.newMessages) {
-            NewMessagesCount.set(newMsgCount - 1);
-          }
-          return { ...chatRoom, newMessages: false };
-        } else {
-          return chatRoom;
-        }
-      } else {
-        return chatRoom;
-      }
-    });
-
-    setTimeout(() => {
-      window.scrollTo({ top: 999999999999999999999999, behavior: "smooth" });
-    }, 1);
-  };
-
-  const leaveRoom = async function() {
-    try {
-      await api.leaveRoom(chatId);
-      window.location.replace("/?#/fantasies");
-    } catch (err) {
-      console.log(err);
-    }
-  };
-
-  const keydown = async function(e) {
-    if (e.code === "Enter") {
+  const keydown = function(e) {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
       msg();
     }
   };
 
-  const openPhotoSearch = async function() {
-    const getThePhotos = await api.getUserPhotos(0);
-    photos = [...getThePhotos.photos];
-    photoMenuOpen = true;
+  const onMessage = function(receivable) {
+    if (receivable.roomId !== chatId) {
+      run(loadRooms);
+      return;
+    }
+    if (
+      receivable.message &&
+      !chatMessages.some(message => message._id === receivable._id)
+    ) {
+      chatMessages = [
+        ...chatMessages,
+        {
+          _id: receivable._id,
+          content: receivable.message,
+          author: receivable.user,
+          photo: receivable.photo,
+          photoUrl: receivable.imageUrl,
+          postedOn: receivable.postedOn
+        }
+      ];
+      scrollToEnd();
+    }
+    socket.emit("seen", { roomId: chatId });
   };
 
-  onMount(async () => {
-    await api.getMe();
-
-    chatRooms = await api.getRooms();
-
-    chatRooms = chatRooms.map(mappedRoom => {
-      if (
-        !mappedRoom.seenByAuthor &&
-        user.authorRooms.indexOf(mappedRoom._id) != -1
-      ) {
-        const newRoom = { ...mappedRoom, newMessages: true };
-        return newRoom;
-      } else if (
-        !mappedRoom.seenByResponder &&
-        user.responderRooms.indexOf(mappedRoom._id) != -1
-      ) {
-        const newRoom = { ...mappedRoom, newMessages: true };
-        return newRoom;
-      } else {
-        return mappedRoom;
+  // The other person shared their profile, or this user did it in another tab
+  const onRoomUpdated = ({ roomId }) =>
+    run(async () => {
+      await loadRooms();
+      if (roomId === chatId) {
+        await loadOtherGuy(roomId);
       }
     });
-    if (chatId != "") {
-      chatMessages = await api.getMessages(0);
-      chatMessages = chatMessages.reverse();
+
+  // After a lost connection, get what was missed
+  const onReconnect = () =>
+    run(async () => {
+      await loadRooms();
+      if (chatId) {
+        await loadMessages(chatId);
+      }
+    });
+
+  const leaveRoom = () =>
+    run(async () => {
+      await api.leaveRoom(chatId);
+      push("/fantasies");
+    });
+
+  const openPhotoSearch = () =>
+    run(async () => {
+      photos = (await api.getUserPhotos(0)).photos;
+      photoMenuOpen = true;
+    });
+
+  onMount(async () => {
+    socket.on("message", onMessage);
+    socket.on("roomUpdated", onRoomUpdated);
+    socket.io.on("reconnect", onReconnect);
+    await run(loadRooms);
+    if (chatId) {
+      openRoom(chatId);
     }
   });
 
   onDestroy(() => {
+    socket.off("message", onMessage);
+    socket.off("roomUpdated", onRoomUpdated);
+    socket.io.off("reconnect", onReconnect);
     SelectedChatObserver.set("");
   });
 </script>
@@ -384,7 +365,17 @@
       outline: none;
     }
     .fixed {
-      left: calc(50% + 2rem);
+      left: 0;
+      right: 0;
+      transform: none;
+      padding: 0 var(--spacing-small);
+    }
+    .writingPlace {
+      flex: 1;
+      min-width: 0;
+    }
+    .buttonRow {
+      flex-shrink: 0;
     }
     .firstColumn {
       margin-right: 0;
@@ -466,13 +457,20 @@
             Излез от стая
           </button>
 
-          <button on:click={loadMoreMessages} class="buttonSecondary loadMore">
-            Зареди още
-          </button>
+          {#if hasMore}
+            <button
+              on:click={loadMoreMessages}
+              class="buttonSecondary loadMore">
+              Зареди още
+            </button>
+          {/if}
 
         </div>
+        {#if error}
+          <span>{error.message}</span>
+        {/if}
         {#each chatMessages as message}
-          {#if message.author === user._id}
+          {#if message.author === $UserObserver._id}
             <Message {otherGuy} {message} me={true} />
           {:else}
             <Message {otherGuy} {message} me={false} />
@@ -486,14 +484,13 @@
           on:keydown={keydown}
           bind:value={messageText}
           class="textAreaSecondary writingPlace"
-          name=""
-          id="" />
+          aria-label="Съобщение" />
         <div class="flexRow buttonRow">
           {#if currentRoom.profileShareByResponder && currentRoom.profileShareByAuthor}
             <button on:click={openPhotoSearch} class="buttonSuccess">
               Сподели снимка
             </button>
-          {:else if (!currentRoom.profileShareByAuthor && !currentRoom.profileShareByResponder) || (!currentRoom.profileShareByResponder && user.responderRooms?.indexOf(chatId) > -1) || (!currentRoom.profileShareByAuthor && user.authorRooms?.indexOf(chatId) > -1)}
+          {:else if !sharedByMe}
             <button on:click={shareProfile} class="buttonSuccess">
               Сподели профил
             </button>
@@ -507,7 +504,7 @@
       </div>
     </div>
   {/if}
-  {#if chatRooms.length === 0}
+  {#if loaded && chatRooms.length === 0}
     <h3>
       Нямате активни чатове. Започнете такъв от
       <a class="fantasiesLink" href="#/fantasies">Анонимни фантазии</a>
@@ -518,7 +515,7 @@
     {#each chatRooms as room}
       <div
         on:click={() => {
-          changeRoom(room._id);
+          openRoom(room._id);
         }}>
         <ChatRoom {room} />
 

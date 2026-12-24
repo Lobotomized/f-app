@@ -1,27 +1,34 @@
 <script>
+  import { replace } from "svelte-spa-router";
   import api from "../../apiCalls";
   let email = "";
   let password = "";
   let broken = false;
+  let errorMessage = "";
   let loading = false;
   function validateEmail(elementValue) {
-    var emailPattern = /^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,4}$/;
-    return emailPattern.test(elementValue) && !broken;
+    return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(elementValue);
   }
 
   async function login() {
+    if (loading) {
+      return;
+    }
+    loading = true;
     try {
-      loading = true;
       await api.login({
         email: email,
         password: password
       });
-      loading = false;
-      window.location.replace("/?#/");
+      replace("/");
     } catch (err) {
-      loading = false;
+      errorMessage =
+        err.message === "Wrong Username or Password"
+          ? "Грешен имейл или парола"
+          : err.message;
       broken = true;
     }
+    loading = false;
   }
 </script>
 
@@ -39,19 +46,18 @@
   .flexColumn {
     padding: var(--spacing-large);
   }
-  .loadingImage {
-    max-width: 50px;
-  }
 </style>
 
-<div class="flexColumn flexAlignCenter">
+<form on:submit|preventDefault={login} class="flexColumn flexAlignCenter">
   <label
-    for="inputPrimary"
+    for="email"
     class={validateEmail(email) && !broken ? 'colorSuccess' : 'colorPrimary'}>
     Email
   </label>
   <input
-    type="text"
+    id="email"
+    type="email"
+    autocomplete="email"
     bind:value={email}
     on:input={() => {
       broken = false;
@@ -59,20 +65,22 @@
     class={validateEmail(email) && !broken ? 'inputSuccess' : 'inputPrimary'} />
 
   <label
-    for="inputPrimary"
-    class={password.length > 4 && !broken ? 'colorSuccess' : 'colorPrimary'}>
+    for="password"
+    class={password.length > 5 && !broken ? 'colorSuccess' : 'colorPrimary'}>
     Парола
   </label>
   <input
+    id="password"
     type="password"
+    autocomplete="current-password"
     on:input={() => {
       broken = false;
     }}
     bind:value={password}
-    class={password.length > 4 && !broken ? 'inputSuccess' : 'inputPrimary'} />
+    class={password.length > 5 && !broken ? 'inputSuccess' : 'inputPrimary'} />
 
   {#if broken}
-    <span>Тук има някаква грешка...</span>
+    <span>{errorMessage}</span>
   {/if}
 
   <div />
@@ -80,8 +88,8 @@
     <img style="width:50px" src="/loading.svg" alt="" />
   {/if}
   <button
-    on:click={login}
-    class={password.length > 4 && validateEmail(email) && !broken ? 'neon-button-success' : 'neon-button'}>
+    type="submit"
+    class={password.length > 5 && validateEmail(email) && !broken ? 'neon-button-success' : 'neon-button'}>
     Заповядай
   </button>
-</div>
+</form>

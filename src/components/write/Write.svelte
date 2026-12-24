@@ -1,20 +1,24 @@
 <script>
+  import { replace } from "svelte-spa-router";
   import apiCalls from "../../apiCalls";
 
   let content = "";
   let loading = false;
   let error = null;
-  
+
   const write = async function() {
+    if (loading) {
+      return;
+    }
     loading = true;
+    error = null;
     try {
       await apiCalls.write(content);
-      loading = false;
-      window.location.replace("/?#/fantasies");
+      replace("/fantasies");
     } catch (err) {
       error = err;
-      loading = false;
     }
+    loading = false;
   };
 </script>
 
@@ -51,7 +55,7 @@
 </style>
 
 <div class="container">
-  <h1>Сподели фантазия (максимум 800 символа)</h1>
+  <h1>Сподели фантазия (между 50 и 800 символа)</h1>
   <textarea
     bind:value={content}
     class="textAreaSuccess"

@@ -1,13 +1,6 @@
 <script>
   import Gallery from "./gallery/Gallery.svelte";
-  import Characteristics from "./characteristics/Characteristics.svelte";
   import { UserObserver } from "../../stores";
-
-  let user = {};
-
-  UserObserver.subscribe(innerUser => {
-    user = innerUser;
-  });
 </script>
 
 <style>
@@ -26,7 +19,7 @@
 </style>
 
 <div>
-  <h1>Здравей {user.username}</h1>
+  <h1>Здравей {$UserObserver.username || ''}</h1>
   <p>Аватарът е видим само за потребители, на които си споделил профил</p>
   <Gallery />
   <!-- <Characteristics /> -->

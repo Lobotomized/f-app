@@ -58,6 +58,6 @@
 </style>
 
 <label class="switch">
-  <input type="checkbox" bind:checked />
+  <input type="checkbox" bind:checked on:change />
   <span class="slider" />
 </label>

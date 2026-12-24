@@ -4,37 +4,64 @@
 
   import api from "../../../apiCalls";
 
-  let user = {};
+  const pageSize = 20;
+
   let photos = [];
-  let photosSkip = 0;
+  let hasMore = false;
   let loading = false;
+  let error = null;
 
-  UserObserver.subscribe(innerUser => {
-    user = innerUser;
-  });
-
-  const loadMore = async function() {
-    photosSkip += 20;
-
-    const getThePhotos = await api.getUserPhotos(photosSkip);
-    photos = [...photos, ...getThePhotos.photos];
-  };
-  const onFileSelected = async e => {
-    let image = e.target.files[0];
-    const data = new FormData();
-    loading = true;
-    data.append("upload", image);
+  const run = async function(action) {
+    error = null;
     try {
+      await action();
+    } catch (err) {
+      error = err;
+    }
+  };
+
+  const loadMore = () =>
+    run(async () => {
+      const page = (await api.getUserPhotos(photos.length)).photos;
+      const known = new Set(photos.map(photo => photo._id));
+      photos = [...photos, ...page.filter(photo => !known.has(photo._id))];
+      hasMore = page.length === pageSize;
+    });
+
+  const onFileSelected = async e => {
+    const input = e.target;
+    const image = input.files[0];
+    if (!image || loading) {
+      return;
+    }
+    const data = new FormData();
+    data.append("upload", image);
+    loading = true;
+    await run(async () => {
       const result = await api.postFile("/upload", data);
       photos = [result.photo, ...photos];
-      loading = false;
-    } catch (err) {}
+    });
+    loading = false;
+    // Lets the same file be chosen again
+    input.value = "";
   };
 
-  onMount(async () => {
-    const getThePhotos = await api.getUserPhotos(photosSkip);
-    await api.getMe();
-    photos = [...getThePhotos.photos];
+  const deletePhoto = photo =>
+    run(async () => {
+      await api.deletePhoto(photo._id);
+      photos = photos.filter(pho => pho._id !== photo._id);
+      await api.getMe();
+    });
+
+  const setAvatar = photo =>
+    run(async () => {
+      await api.setAvatar(photo._id);
+      await api.getMe();
+    });
+
+  onMount(() => {
+    loadMore();
+    run(() => api.getMe());
   });
 </script>
 
@@ -130,7 +157,7 @@
   <label class="uploadUi buttonPrimary">
     <input
       type="file"
-      accept=".jpg, .jpeg, .png"
+      accept=".jpg, .jpeg, .png, .gif"
       class="invis"
       on:change={e => onFileSelected(e)} />
 
@@ -142,27 +169,23 @@
 
   </label>
 
+  {#if error}
+    <span>{error.message}</span>
+  {/if}
+
   <div class="photoGallery">
     {#each photos as photo}
-      <div class="photo {photo._id === user.avatar ? 'borderSuccess' : ''}" >
+      <div class="photo {photo._id === $UserObserver.avatar ? 'borderSuccess' : ''}" >
         <img src={photo.imageUrl} class="displayBlock" alt={photo.imageUrl} />
         <div class="flexRow">
           <div
-            on:click={async () => {
-              await api.deletePhoto(photo._id);
-              photos = photos.filter(pho => {
-                return pho._id != photo._id;
-              });
-            }}
+            on:click={() => deletePhoto(photo)}
             class="span4e buttonPrimary">
             ИЗТРИЙ
           </div>
 
           <div
-            on:click={async () => {
-              await api.setAvatar(photo._id);
-              await api.getMe();
-            }}
+            on:click={() => setAvatar(photo)}
             class="span4e buttonSuccess">
             СЛОЖИ АВАТАР
           </div>
@@ -172,7 +195,7 @@
     {/each}
   </div>
 
-  {#if photos.length % 20 === 0 && photos.length > 1}
+  {#if hasMore}
     <span on:click={loadMore} class="neon-button">Зареди още</span>
   {/if}
 
