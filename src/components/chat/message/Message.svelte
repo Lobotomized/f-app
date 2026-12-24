@@ -55,6 +55,8 @@
             <span class="colorSecondary muted nowText">
               {new Date(Date.parse(message.postedOn)).toLocaleTimeString('en-US')}
             </span>
+          {:else if message.failed}
+            <span class="colorPrimary nowText">Неизпратено</span>
           {:else}
             <span class="colorSecondary muted nowText">Сега</span>
           {/if}
@@ -78,7 +80,7 @@
         {:else}
           <span class="colorPrimary muted nowText">Сега</span>
         {/if}
-        <span class="flexAlignSelfEnd colorSuccess nowText">От {otherGuy.username}</span>
+        <span class="flexAlignSelfEnd colorSuccess nowText">От {otherGuy.username || 'Анонимен'}</span>
       </span>
     </p>
   {/if}

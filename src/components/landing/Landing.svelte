@@ -1,3 +1,7 @@
+<script>
+  import { push } from "svelte-spa-router";
+</script>
+
 <style>
   .main {
     background-image: url("/romanOrgy.jpg");
@@ -34,9 +38,6 @@
       margin-bottom: auto;
       min-width: fit-content;
     }
-    h1 {
-      font-size: 1.5rem;
-    }
     button{
       font-size:1rem;
     }
@@ -56,14 +57,14 @@
       justifyContentSpaceBetween">
       <button
         on:click={() => {
-          location.assign('/?#/login');
+          push('/login');
         }}
         class="buttonPrimary">
         Влез
       </button>
       <button
         on:click={() => {
-          location.assign('/?#/register');
+          push('/register');
         }}
         class="buttonPrimary">
         Регистрирай се

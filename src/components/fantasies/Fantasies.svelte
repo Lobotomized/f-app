@@ -1,31 +1,51 @@
 <script>
   import { onMount } from "svelte";
+  import { push } from "svelte-spa-router";
   import { SelectedChatObserver } from "../../stores";
 
   import api from "../../apiCalls";
 
+  const pageSize = 5;
+
   let fantasies = [];
-  let skip = 0;
+  let hasMore = false;
+  let loaded = false;
+  let busy = false;
+  let error = null;
 
-  onMount(async () => {
+  // One action at a time, so a double click does not load or start anything twice
+  const run = async function(action) {
+    if (busy) {
+      return;
+    }
+    busy = true;
+    error = null;
     try {
-      fantasies = await api.getFantasies(skip);
-      skip += 5;
-    } catch (err) {}
-  });
-
-  const startChat = async function(fantasy) {
-    await api.createRoomFromPostId(fantasy._id);
-    const chatRoom = await api.getRoomByPostAndUser(fantasy._id);
-    SelectedChatObserver.set(chatRoom._id);
-    window.location.replace("/?#/chats");
+      await action();
+    } catch (err) {
+      error = err;
+    }
+    busy = false;
   };
 
-  const loadMore = async function() {
-    let newFantasies = await api.getFantasies(skip);
-    skip += 5;
-    fantasies = [...fantasies, ...newFantasies];
-  };
+  const loadMore = () =>
+    run(async () => {
+      const page = await api.getFantasies(fantasies.length);
+      // A fantasy posted meanwhile moves the pages, so some may come again
+      const known = new Set(fantasies.map(fantasy => fantasy._id));
+      fantasies = [...fantasies, ...page.filter(item => !known.has(item._id))];
+      hasMore = page.length === pageSize;
+      loaded = true;
+    });
+
+  const startChat = fantasy =>
+    run(async () => {
+      const chatRoom = await api.createRoomFromPostId(fantasy._id);
+      SelectedChatObserver.set(chatRoom._id);
+      push("/chats");
+    });
+
+  onMount(loadMore);
 </script>
 
 <style>
@@ -90,11 +110,14 @@
       </button>
     </p>
   {/each}
-  {#if fantasies.length > 0 && fantasies.length % 5 === 0}
+  {#if error}
+    <span>{error.message}</span>
+  {/if}
+  {#if hasMore}
     <span on:click={loadMore} class="neon-button">Зареди още</span>
-  {:else if fantasies.length === 0}
+  {:else if loaded && fantasies.length === 0}
     <h3 style="text-align:left;">
-      Започнал сте разговор за всяка анонимна фантазия. Изчакайте или споделете
+      Започнали сте разговор за всяка анонимна фантазия. Изчакайте или споделете
       своя.
     </h3>
   {/if}

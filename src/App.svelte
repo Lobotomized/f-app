@@ -1,5 +1,4 @@
 <script>
-  import DesignElements from "./components/designElements/DesignElements.svelte";
   import Chat from "./components/chat/Chat.svelte";
   import Register from "./components/register/Register.svelte";
   import Fantasies from "./components/fantasies/Fantasies.svelte";
@@ -8,50 +7,42 @@
   import NavbarUnlogged from "./components/navbarunlogged/NavbarUnlogged.svelte";
   import Profile from "./components/profile/Profile.svelte";
   import Write from "./components/write/Write.svelte";
-  import { onDestroy, onMount } from "svelte";
+  import { onDestroy } from "svelte";
   import Router from "svelte-spa-router";
   import Login from "./components/login/Login.svelte";
-  import { NewMessagesCount, UserObserver } from "./stores";
+  import { SelectedChatObserver, UserObserver } from "./stores";
   import socket from "./socket";
   import api from "./apiCalls";
 
-  let user = {};
-  let newMessagesCount = 0;
+  $: user = $UserObserver;
+  $: userId = user?._id;
+  $: startSession(userId);
 
-  const unsubscribeUser = UserObserver.subscribe(innerUser => {
-    user = innerUser;
-  });
-  if (localStorage.getItem("fappUser")) {
-    UserObserver.set(JSON.parse(localStorage.getItem("fappUser")));
-  }
-  
-  const unsubscribeMessages = NewMessagesCount.subscribe(innerMessages => {
-    newMessagesCount = innerMessages;
-  });
-
-  onDestroy(() =>{
-    unsubscribeUser()
-    unsubscribeMessages();
-  })
-  onMount(() => {
-    connect();
-    api
-      .getNewMessagesCount()
-      .then(result => {
-        NewMessagesCount.set(result.count);
-      })
-      .catch(err => {
-        console.log(err, " wtf");
-      });
-  });
-
-  const connect = function() {
-    socket.auth = { userId: user._id };
-    socket.connect();
+  // Runs on load, login and logout
+  const startSession = function(id) {
+    socket.disconnect();
+    if (id) {
+      socket.connect();
+    }
   };
 
+  // Also covers messages that arrived while the connection was down
+  const onConnect = () => api.refreshNewMessagesCount();
 
+  const onMessage = receivable => {
+    if (receivable.roomId !== $SelectedChatObserver) {
+      api.refreshNewMessagesCount();
+    }
+  };
 
+  socket.on("connect", onConnect);
+  socket.on("message", onMessage);
+
+  onDestroy(() => {
+    socket.off("connect", onConnect);
+    socket.off("message", onMessage);
+    socket.disconnect();
+  });
 </script>
 
 <style>
@@ -91,17 +82,17 @@
 
 <main>
   {#if user?.email}
-    <Navbar count={newMessagesCount} />
+    <Navbar />
   {:else}
     <NavbarUnlogged />
   {/if}
   <div class="container">
     {#if user?.email}
     <Router
-      routes={{ '/write': Write, '/profile': Profile, '/': Fantasies,  '/chat': Chat, '/chats': Chat, '/fantasies': Fantasies }} />
+      routes={{ '/write': Write, '/profile': Profile, '/': Fantasies,  '/chat': Chat, '/chats': Chat, '/fantasies': Fantasies, '*': Fantasies }} />
     {:else}
         <Router
-       routes={{  '/': Landing,  '/register': Register,  '/login': Login }} />
+       routes={{  '/': Landing,  '/register': Register,  '/login': Login, '*': Landing }} />
     {/if}
     
 
